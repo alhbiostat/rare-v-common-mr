@@ -187,7 +187,7 @@ prunein <- do.call("rbind", lapply(prunein_files, function(x){data.table::fread(
 prunein <- unlist(lapply(strsplit(prunein, ":"), function(x){paste0(x[1],":",x[2],"_",tolower(x[3]),"_",tolower(x[4]))}))
 
 # P<1e-4
-prunein_files_relaxed <- grep("prune.in", list.files(file.path(data_dir,"sumstats/proteomics/protein_pQTL_pruning"), pattern = "wes_pQTLs_chr",, full = TRUE), value = T)
+prunein_files_relaxed <- grep("prune.in", list.files(file.path(data_dir,"sumstats/proteomics/protein_pQTL_pruning"), pattern = "wes_pQTLs_chr", full = TRUE), value = T)
 prunein_relaxed <- do.call("rbind", lapply(prunein_files_relaxed, function(x){data.table::fread(x, header = F, data.table = F)}))[,1]
 # Correct variant name formatting
 prunein_relaxed <- unlist(lapply(strsplit(prunein_relaxed, ":"), function(x){paste0(x[1],":",x[2],"_",tolower(x[3]),"_",tolower(x[4]))}))
@@ -845,14 +845,26 @@ load(file = file.path(data_dir,"sumstats/proteomics/protein_pQTLs_5e-08GW_1e-04E
 #| fig.width: 12
 
 pqtls_joined <- sapply(names(IVsets), function(x){do.call(rbind, lapply(pqtls, `[[`, x))} |> na.exclude(), simplify = F)
+pqtls_joined_relaxed <- sapply(names(IVsets), function(x){do.call(rbind, lapply(pqtls_relaxed, `[[`, x))} |> na.exclude(), simplify = F)
+
 # Correct variant names and add proxinal gene info to GWAS common IVs
 pqtls_joined$sun_gwas_variant_common_clumped <- pqtls_joined$sun_gwas_variant_common_clumped |> 
+  dplyr::mutate(SNP = paste0(CHR,"-",POS,"-",EA,"-",OA)) |>
+  dplyr::mutate(proximal_gene = gwas_deets[match(SNP, gwas_deets$Variant)]$GENE)
+
+pqtls_joined_relaxed$sun_gwas_variant_common_clumped <- pqtls_joined_relaxed$sun_gwas_variant_common_clumped |> 
   dplyr::mutate(SNP = paste0(CHR,"-",POS,"-",EA,"-",OA)) |>
   dplyr::mutate(proximal_gene = gwas_deets[match(SNP, gwas_deets$Variant)]$GENE)
 
 rm(gwas_deets) # Clean workspace
 
 pqtls_joined_variants <- do.call("rbind", pqtls_joined[grep("variant", names(pqtls_joined))]) |>
+  tibble::rownames_to_column("IV_set") |>
+  dplyr::mutate(IV_set = sub("\\..*","",IV_set),
+                cis_trans_true = ifelse(proximal_gene == exposure, "true_cis", cis_trans),
+                SNP = toupper(sub(":","-",gsub("_","-",SNP))))
+
+pqtls_joined_variants_relaxed <- do.call("rbind", pqtls_joined_relaxed[grep("variant", names(pqtls_joined_relaxed))]) |>
   tibble::rownames_to_column("IV_set") |>
   dplyr::mutate(IV_set = sub("\\..*","",IV_set),
                 cis_trans_true = ifelse(proximal_gene == exposure, "true_cis", cis_trans),
@@ -936,9 +948,33 @@ pqtls_joined_variants_MRset <- pqtls_joined_variants |>
   dplyr::filter(cis_trans == "cis",
                 SNP %in% all_cisIVs$Variant) |>
   dplyr::left_join(unique(all_cisIVs[,c("Variant","ANNOTATION","GENE","Amino acid change","Variant_group")]), by = c("SNP" = "Variant"))
-  
+
+pqtls_joined_variants_relaxed_MRset <- pqtls_joined_variants_relaxed |> 
+  dplyr::filter(cis_trans == "cis",
+                SNP %in% all_cisIVs_relaxed$Variant) |>
+  dplyr::left_join(unique(all_cisIVs_relaxed[,c("Variant","ANNOTATION","GENE","Amino acid change","Variant_group")]), by = c("SNP" = "Variant"))
+
+## Write out for supplement
+# pqtls_joined_variants_relaxed_MRset |> dplyr::mutate(IV_set_label = IVsets[IV_set], .after = "IV_set") |>
+#   write.csv(file = file.path(Sys.getenv("manuscript_dir"), "supptables/st2_pQTLs.csv"), row.names = F, quote = F)
+# pqtls_joined_masks |> dplyr::mutate(IV_set_label = IVsets[IV_set], .after = "IV_set") |> 
+#   dplyr::filter(cis_trans == "cis" & IV_set == "dhindsa_exwas_mask_ptvraredmg") |>
+#   write.csv(file = file.path(Sys.getenv("manuscript_dir"), "supptables/st3_pQTLs.csv"), row.names = F, quote = F)
+                                      
 # Plot 1: Proportion of true_cis vs cis by IV_set
 p.truecis <- pqtls_joined_variants_MRset |>
+  dplyr::group_by(IV_set, cis_trans_true) |> dplyr::summarise(num_cis_IVs = length(unique(SNP))) |>
+  dplyr::mutate(prop = num_cis_IVs/sum(num_cis_IVs)) |>
+  ggplot(aes(x = factor(IVsets[IV_set], levels = IVsets), y = prop, fill = cis_trans_true)) +
+  geom_bar(stat = "identity", position = "fill") +
+  scale_y_continuous(labels = scales::percent_format()) +
+  scale_fill_manual(name = "", values = c("grey90","grey30")) +
+  labs(y = "Proportion", x = "") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 55, hjust = 1),
+        legend.position = "right")
+
+p.truecis.relaxed <- pqtls_joined_variants_relaxed_MRset |>
   dplyr::group_by(IV_set, cis_trans_true) |> dplyr::summarise(num_cis_IVs = length(unique(SNP))) |>
   dplyr::mutate(prop = num_cis_IVs/sum(num_cis_IVs)) |>
   ggplot(aes(x = factor(IVsets[IV_set], levels = IVsets), y = prop, fill = cis_trans_true)) +
@@ -964,10 +1000,216 @@ p.IVgroup <- pqtls_joined_variants_MRset |>
   theme(axis.text.x = element_text(angle = 55, hjust = 1),
         legend.position = "right")
 
-gridExtra::grid.arrange(grobs = list(p.truecis, p.IVgroup), nrow = 1, widths = c(0.35, 0.65))
+p.IVgroup.relaxed <- pqtls_joined_variants_relaxed_MRset |>
+  dplyr::group_by(IV_set, cis_trans_true, Variant_group) |> dplyr::summarise(num_cis_IVs = length(unique(SNP))) |>
+  na.exclude() |> 
+  dplyr::mutate(prop = num_cis_IVs/sum(num_cis_IVs)) |>
+  ggplot(aes(x = cis_trans_true, y = prop, fill = Variant_group)) +
+  facet_grid(.~factor(IVsets[IV_set], levels = IVsets)) +
+  geom_bar(stat = "identity", position = "fill") +
+  scale_y_continuous(labels = scales::percent_format()) +
+  scale_fill_manual(values = cols_consequences) +
+  labs(y = "Proportion", x = "") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 55, hjust = 1),
+        legend.position = "right")
+
+gridExtra::grid.arrange(grobs = list(p.truecis, p.IVgroup), nrow = 1, widths = c(0.35, 0.65), top = "P<5e-8")
+gridExtra::grid.arrange(grobs = list(p.truecis.relaxed, p.IVgroup.relaxed), nrow = 1, widths = c(0.35, 0.65), top = "P<1e-4")
 
 # Manuscript values:
 p.truecis@data |> knitr::kable()
+```
+
+### IV availability (manuscript)
+
+Figures as above, but showing the breakdown of cis and true-cis IVs for strict and relaxed p-value threshold IV sets:
+
+```{r}
+#| label: fig1-manuscript-wtruecis
+#| cache: TRUE
+#| fig.width: 7
+#| fig.height: 3.5
+
+# Number of instruments (cis and true cis) per protein for each IV set
+num_IVs_truecis <- pqtls_joined_variants_MRset |>
+  dplyr::group_by(IV_set, cis_trans_true, exposure) |>
+  dplyr::summarise(value = n(), .groups = "drop") 
+num_IVs_truecis <- num_IVs_truecis |> dplyr::bind_rows(
+    num_IVs_truecis |> dplyr::group_by(IV_set, exposure) |>
+      summarise(cis_trans_true = "total_cis", value = sum(value), .groups = "drop"))
+
+num_IVs_relaxed_truecis <- pqtls_joined_variants_relaxed_MRset |>
+  dplyr::group_by(IV_set, cis_trans_true, exposure) |>
+  dplyr::summarise(value = n(), .groups = "drop") 
+num_IVs_relaxed_truecis <- num_IVs_relaxed_truecis |> dplyr::bind_rows(
+    num_IVs_relaxed_truecis |> dplyr::group_by(IV_set, exposure) |>
+      summarise(cis_trans_true = "total_cis", value = sum(value), .groups = "drop"))
+
+# Proportion of proteins with cis/true-cis IVs
+avail_IVs_truecis <- num_IVs_truecis |> 
+  group_by(IV_set, cis_trans_true) |> 
+  summarise(n_prots = sum(value >= 1), prop_prots = sum(value >= 1)/n_proteins)
+
+avail_IVs_relaxed_truecis <- num_IVs_relaxed_truecis |> 
+  group_by(IV_set, cis_trans_true) |> 
+  summarise(n_prots = sum(value >= 1), prop_prots = sum(value >= 1)/n_proteins)
+
+# --------- GWS --------- ##  
+# Plot (number of IVs per protein)
+p1_ms_plotdat <- num_IVs_truecis |> 
+  dplyr::filter(cis_trans_true %in% c("total_cis", "true_cis")) |>
+  dplyr::mutate(label = factor(IVsets[IV_set], levels = IVsets)) |>
+  dplyr::filter(label %in% variant_IVsets) |>
+  dplyr::mutate(fillwhite = ifelse(cis_trans_true == "total_cis", "White", as.character(label)))
+
+p1_ms <- p1_ms_plotdat |>
+  ggplot(aes(x = label, y = value, fill = fillwhite,
+             group = interaction(label, cis_trans_true))) +
+  stat_boxplot(
+    aes(group = interaction(label, cis_trans_true)),
+    geom = "errorbar",
+    position = position_dodge(width = 0.8),
+    width = 0.2) +
+  ggpattern::geom_boxplot_pattern(
+    aes(pattern = cis_trans_true, pattern_fill = label, pattern_colour = label),
+    width = 0.7, 
+    position = position_dodge(width = 0.8),
+    colour = "black",
+    pattern_density = 0.1,
+    pattern_spacing = 0.03,
+    pattern_angle = 45) +
+  scale_y_log10() +
+  scale_fill_manual(values = c(cols_IVsets, "White" = "white")) +
+  ggpattern::scale_pattern_manual(values = c("stripe", "none")) +
+  ggpattern::scale_pattern_fill_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_colour_manual(values = cols_IVsets) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 55, hjust = 1),
+    legend.position = "none",
+    plot.title = element_text(hjust = 0.5, size = 6)) +
+  labs(x = "IV set", y = "Num. instruments",
+    title = "Number of instruments per \n plasma protein (p<5e-8)")
+
+## Plot (proportion of proteins instrumented)
+
+p2_ms <- avail_IVs_truecis[,-3] |>
+  dplyr::filter(cis_trans_true %in% c("total_cis", "true_cis")) |>
+  dplyr::mutate(label = factor(paper_IVsets[IV_set], levels = paper_IVsets)) |>
+  tidyr::pivot_wider(names_from = 2, values_from = 3) |> 
+  dplyr::bind_rows(data.frame(IV_set = "dhindsa_exwas_mask_ptvraredmg",
+                     label = "mask:pLOF|miss",
+                     total_cis = 0.265, true_cis = 0.265)) |> ## from avail_IVs above
+  dplyr::mutate(label = factor(label, levels = paper_IVsets)) |>
+  ggplot(aes(x = label, colour = label)) +
+  ggpattern::geom_col_pattern(aes(y = total_cis*100, pattern_fill = label, pattern_colour = label), 
+                              fill = "white", 
+                              pattern = "stripe",
+                              pattern_density = 0.1,
+                              pattern_spacing = 0.03,
+                              pattern_angle = 45,
+                              width = 0.8, 
+                              lwd = 0.8) +
+  geom_col(aes(y = true_cis*100, fill = label), width = 0.8) +
+  scale_y_continuous(limits = c(0,100)) +
+  scale_fill_manual(values = cols_IVsets) +
+  scale_colour_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_fill_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_colour_manual(values = cols_IVsets) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 55, hjust = 1),
+        plot.title = element_text(hjust = 0.5, size = 6),
+        legend.position = "none") +
+  labs(x = "IV set",
+       y = "%", 
+       title = "Percentage of plasma proteins with \n cis-IV sets available (p<5e-8)")
+
+# --------- Relaxed --------- ##  
+# Plot (number of IVs per protein)
+p1_relaxed_ms_plotdat <- num_IVs_relaxed_truecis |> 
+  dplyr::filter(cis_trans_true %in% c("total_cis", "true_cis")) |>
+  dplyr::mutate(label = factor(IVsets[IV_set], levels = IVsets)) |>
+  dplyr::filter(label %in% variant_IVsets) |>
+  dplyr::mutate(fillwhite = ifelse(cis_trans_true == "total_cis", "White", as.character(label)))
+
+p1_relaxed_ms <- p1_relaxed_ms_plotdat |>
+  ggplot(aes(x = label, y = value, fill = fillwhite,
+             group = interaction(label, cis_trans_true))) +
+  stat_boxplot(
+    aes(group = interaction(label, cis_trans_true)),
+    geom = "errorbar",
+    position = position_dodge(width = 0.8),
+    width = 0.2) +
+  ggpattern::geom_boxplot_pattern(
+    aes(pattern = cis_trans_true, pattern_fill = label, pattern_colour = label),
+    width = 0.7, 
+    position = position_dodge(width = 0.8),
+    colour = "black",
+    pattern_density = 0.1,
+    pattern_spacing = 0.03,
+    pattern_angle = 45) +
+  scale_y_log10() +
+  scale_fill_manual(values = c(cols_IVsets, "White" = "white")) +
+  ggpattern::scale_pattern_manual(values = c("stripe", "none")) +
+  ggpattern::scale_pattern_fill_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_colour_manual(values = cols_IVsets) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 55, hjust = 1),
+    legend.position = "none",
+    plot.title = element_text(hjust = 0.5, size = 6)) +
+  labs(x = "IV set", y = "Num. instruments",
+    title = "Number of instruments per \n plasma protein (p<1e-4)")
+
+## Plot (proportion of proteins instrumented)
+
+p2_relaxed_ms <- avail_IVs_relaxed_truecis[,-3] |>
+  dplyr::filter(cis_trans_true %in% c("total_cis", "true_cis")) |>
+  dplyr::mutate(label = factor(paper_IVsets[IV_set], levels = paper_IVsets)) |>
+  tidyr::pivot_wider(names_from = 2, values_from = 3) |> 
+  dplyr::bind_rows(data.frame(IV_set = "dhindsa_exwas_mask_ptvraredmg",
+                     label = "mask:pLOF|miss",
+                     total_cis = 0.265, true_cis = 0.265)) |> ## from avail_IVs above
+  dplyr::mutate(label = factor(label, levels = paper_IVsets)) |>
+  ggplot(aes(x = label, colour = label)) +
+  ggpattern::geom_col_pattern(aes(y = total_cis*100, pattern_fill = label, pattern_colour = label), 
+                              fill = "white", 
+                              pattern = "stripe",
+                              pattern_density = 0.1,
+                              pattern_spacing = 0.03,
+                              pattern_angle = 45,
+                              width = 0.8, 
+                              lwd = 0.8) +
+  geom_col(aes(y = true_cis*100, fill = label), width = 0.8) +
+  scale_y_continuous(limits = c(0,100)) +
+  scale_fill_manual(values = cols_IVsets) +
+  scale_colour_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_fill_manual(values = cols_IVsets) +
+  ggpattern::scale_pattern_colour_manual(values = cols_IVsets) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 55, hjust = 1),
+        plot.title = element_text(hjust = 0.5, size = 6),
+        legend.position = "none") +
+  labs(x = "IV set",
+       y = "%", 
+       title = "Percentage of plasma proteins with \n cis-IV sets available (p<1e-4)")
+
+# Manuscript values:
+# Number of true cis IVs per protein
+num_IVs_truecis |> group_by(IV_set, cis_trans_true) |> summarise(mean_IVs = mean(value)) |> knitr::kable(digits = 3)
+# Proteins with true cis IVs
+avail_IVs_truecis |> knitr::kable(digits = 3)
+# Number of true cis IVs per protein (relaxed)
+num_IVs_relaxed_truecis |> group_by(IV_set, cis_trans_true) |> summarise(mean_IVs = mean(value)) |> knitr::kable(digits = 3)
+# Proteins with true cis IVs (relaxed)
+avail_IVs_relaxed_truecis |> knitr::kable(digits = 3)
+
+
+p_truecis <- gridExtra::grid.arrange(grobs = list(p1_ms, p2_ms, p1_relaxed_ms, p2_relaxed_ms), nrow = 1, 
+                        width = c(0.35,0.15,0.35,0.15))
+
+ggsave(plot = p_truecis, file = file.path(here(), "scripts/04_analysis_proteins/figures_pdf/fig1-manuscript-wtruecis.pdf"), width = 7, height = 3.5, units = "in")
 ```
 
 ### Pleiotropy profiles
@@ -1524,8 +1766,10 @@ sum_r$coefficients["n_cis",4] #P = 6.0x10^-19
 gridExtra::grid.arrange(p7.cis, p7.trans, p7, p8_join, p8.2, nrow = 1, widths = c(0.1,0.1,0.26,0.26,0.26), top = "Average pleiotropy of rare or common cis-IVs for a given gene (cis-QTL shared genes)")
 
 ## Flagged genes:
-#pqtls_assocs_joined_relaxed_toppleiotropic |> dplyr::filter(assoc_cis_genes == "SIGLEC1") |> pull(assoc_trans_genes)
-#pqtls_assocs_joined_relaxed_toppleiotropic |> dplyr::filter(assoc_cis_genes == "PLG") |> pull(assoc_trans_genes)
+# pqtls_assocs_joined_relaxed_toppleiotropic |> dplyr::filter(assoc_cis_genes == "SIGLEC1") |>
+#   write.csv(file.path(Sys.getenv("manuscript_dir"),"supptables","st1_1_SIGLEC1.csv"), row.names = F, quote = F)
+# pqtls_assocs_joined_relaxed_toppleiotropic |> dplyr::filter(assoc_cis_genes == "PLG") |>
+#   write.csv(file.path(Sys.getenv("manuscript_dir"),"supptables","st1_1_PLG.csv"), row.names = F, quote = F)
 ```
 
 ```{r}
@@ -1968,6 +2212,10 @@ sig_MR_relaxed <- lapply(res_MR_relaxed, function(x){
                     IV_set %in% names(paper_IVsets),
                     pval <= alpha_cis3)})) |> # multiple testing correction
     dplyr::mutate(IVset = IVsets[IV_set])})
+
+## Write out results
+# do.call("rbind", sig_MR_relaxed) |> dplyr::mutate(outcome = sub(".*_","",pair)) |>
+#   write.csv(file.path(Sys.getenv("manuscript_dir"), "supptables", "st4_mrres.csv"), row.names = F, quote = F)
 
 # Upset plot of overlap in support for exposure --> outcome association
 upset_sig_cis <- lapply(sig_MR_relaxed, function(x){
@@ -2431,6 +2679,20 @@ plot_pleiotropy <- function(iv_effects){
 }
 
 ```
+
+
+```{r}
+#| label: MPI
+#| fig.width: 5
+#| fig.height: 10
+
+p_mpi <- plot_results(outcome = "SBP", exposure = "MPI")$plot
+p_mpi2 <- plot_forest_snps(iv_effects = annotate_ivs(outcome = "SBP", exposure = "MPI", snpset = harmonised_snps_relaxed), orientate = FALSE)
+
+plot_results(outcome = "SBP", exposure = "MPI")
+
+```
+
 
 
 ```{r}
