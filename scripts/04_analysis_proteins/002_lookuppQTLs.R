@@ -9,10 +9,11 @@ dotenv::load_dot_env(file = "config.env")
 data_dir <- Sys.getenv("data_dir")
 prot_dir <- file.path(data_dir,"sumstats","proteomics")
 
-load(file = file.path(prot_dir, "protein_pQTLstolookup_5e-08.rda")) #snp_lookup
+#load(file = file.path(prot_dir, "protein_pQTLstolookup_5e-08.rda")) #snp_lookup
+load(file = file.path(prot_dir, "protein_pQTLstolookup_5e-08GW_1e-04EW.rda"))
 
 IV_sets <- names(snp_lookup)
-IV_source <- c(rep("exome-aggregate",4), rep("exome",5), rep("common",2))
+IV_source <- c(rep("exome-aggregate",4), rep("exome",3), rep("common",1))
 names(IV_source) <- IV_sets
 
 # File locations:
