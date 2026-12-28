@@ -332,7 +332,7 @@ res_MR_relaxed_all <- bind_nested(res_MR_relaxed, res_MR_relaxed_truecis)
 #   )
 
 # --------------------------------------------------------------------------------------- #
-# Full SNP details for exome varaints
+# Full SNP details for exome
 wes_deets <- data.table::fread(file.path(data_dir, "sumstats/proteomics/proteins_dhindsa_pQTL_annotations.tsv"))
 # Vep annotations for common GWAS variants
 gwas_deets <- data.table::fread(file.path(data_dir, "variant_annotation/vep_variantannotations_hg38_formatted.txt"))
@@ -403,7 +403,6 @@ all_cisIVs <- data.table::fread(file = file.path(res_dir, "allcisIVs_VEPannots_G
 all_cisIVs_relaxed <- data.table::fread(file = file.path(res_dir, "allcisIVs_VEPannots_GW5e-08_EW1e-04_rarepruned.txt"), sep = "\t")
 
 # --------------------------------------------------------------------------------------- #
-
 # Variables and aesthetics
 n_genes <- length(harmonised_snps[[1]]) # 2937
 names_genes <- sub("_.*", "", names(harmonised_snps[[1]]))
@@ -1209,14 +1208,14 @@ avail_IVs_relaxed_truecis |> knitr::kable(digits = 3)
 p_truecis <- gridExtra::grid.arrange(grobs = list(p1_ms, p2_ms, p1_relaxed_ms, p2_relaxed_ms), nrow = 1, 
                         width = c(0.35,0.15,0.35,0.15))
 
-ggsave(plot = p_truecis, file = file.path(here(), "scripts/04_analysis_proteins/figures_pdf/fig1-manuscript-wtruecis.pdf"), width = 7, height = 3.5, units = "in")
+#ggsave(plot = p_truecis, file = file.path(here(), "scripts/04_analysis_proteins/figures_pdf/fig1-manuscript-wtruecis.pdf"), width = 7, height = 3.5, units = "in")
 ```
 
 ### Pleiotropy profiles
 
 On average, how many molecular traits (protein levels) does a variant significantly associate with across instrument sets (e.g. ultra-rare, rare, common)?
 
-To assess the pleiotropy profiles of variants in each IV set, all significant pQTL associations reported with a given variant (p\<=5e-8; or p\<=1e-4 for rare varaints at a relaxed threshod) were extracted from the O-link protein GWAS/ExWAS summary statistics. LD pruning was then performed across all varaints - such that the variants used here may differ from the exct variants used in subsequent MR (which were pruned within (not between) each IV set)
+To assess the pleiotropy profiles of variants in each IV set, all significant pQTL associations reported with a given variant (p\<=5e-8; or p\<=1e-4 for rare varaints at a relaxed threshod) were extracted from the O-link protein GWAS/ExWAS summary statistics. LD pruning was then performed across all variants - such that the variants used here may differ from the exct variants used in subsequent MR (which were pruned within (not between) each IV set)
 
 ```{r}
 #| label: pleiotropy-matrix
@@ -1251,6 +1250,7 @@ lookup_pQTLs <- lapply(lookup_pQTLs, function(x){
 lookup_pQTLs_MRset <- lookup_pQTLs
 # Threshold common exome variants
 lookup_pQTLs_MRset$dhindsa_exwas_variant_common <- lookup_pQTLs_MRset$dhindsa_exwas_variant_common |> dplyr::filter(pvalue <= 5e-8)
+#save(lookup_pQTLs_MRset, file = file.path(data_dir, "pqtlassocs_GW5e-08_EW1e-04.rda"))
 
 # Retain LD pruned common variants (such that all SNPs in pleiotropy analysis are independent)
 lookup_pQTLs$sun_gwas_variant_common_clumped <- lookup_pQTLs$sun_gwas_variant_common_clumped |>
@@ -2554,7 +2554,7 @@ plot_forest_snps <- function(iv_effects, orientate){
   iv_effects$SNP_name = ifelse(nchar(iv_effects$GENE) > 1,
                            paste0("chr",sub("_.*","",iv_effects$SNP)," (",iv_effects$GENE,") \n", iv_effects$`Amino acid change`),
                            paste0("chr",sub("_.*","",iv_effects$SNP)))
-  # Flag varaints for which the annotated protein change does not match the effect direction
+  # Flag variants for which the annotated protein change does not match the effect direction
   iv_effects$SNP_name = ifelse(nchar(iv_effects$`Amino acid change`) > 1 & iv_effects$ea_matches_annot == FALSE, paste(iv_effects$SNP_name, "#"), iv_effects$SNP_name)
     
    if(orientate == TRUE){
@@ -2649,7 +2649,7 @@ plot_forest_snps <- function(iv_effects, orientate){
 }
 ```
 
-**Pleitropy profiles**
+**Pleiotropy profiles**
 
 ```{r}
 #| label: plot-pleiotropy-signature
@@ -2688,9 +2688,6 @@ plot_pleiotropy <- function(iv_effects){
 
 p_mpi <- plot_results(outcome = "SBP", exposure = "MPI")$plot
 p_mpi2 <- plot_forest_snps(iv_effects = annotate_ivs(outcome = "SBP", exposure = "MPI", snpset = harmonised_snps_relaxed), orientate = FALSE)
-
-plot_results(outcome = "SBP", exposure = "MPI")
-
 ```
 
 
